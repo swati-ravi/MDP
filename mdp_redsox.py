@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 
 """
-REDSoX / GOSoX-style Effective Area + Minimum Detectable Polarization Calculator 
+REDSoXEffective Area + Minimum Detectable Polarization Calculator 
 
 This script builds a wavelength-dependent REDSoX instrument response by
 combining mirror throughput, multilayer reflectivities, detector quantum
@@ -31,14 +31,14 @@ import argparse
 HC_KEV_ANG = 12.3984193       # keV * Angstrom
 CM_PER_PC = 3.0856776e18      # cm
 
-__version__ = "2.1"
+__version__ = "3.0"
 
 WELCOME_BANNER = f"""
 ============================================================
   Welcome to the REDSoX Sensitivity Calculator
   Version: {__version__}
 ------------------------------------------------------------
-  Authors: Swati Ravi and Herman Marshall
+  Authors: Swati Ravi, Niko Kopparapu, and Herman Marshall
 ------------------------------------------------------------
   Effective Area and Minimum Detectable Polarization (MDP)
   Calculator for Soft X-ray Spectropolarimetry
@@ -792,7 +792,7 @@ def parse_args():
     """
     parser = argparse.ArgumentParser(
         description=(
-            "Compute REDSoX/GOSoX effective areas, count rates, and "
+            "Compute REDSoX effective areas, count rates, and "
             "99% confidence minimum detectable polarizations (MDPs)."
         ),
         epilog="""
