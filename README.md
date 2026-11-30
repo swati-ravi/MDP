@@ -2,8 +2,7 @@
 
 **REDSoX/GOSoX Effective Area and Minimum Detectable Polarization Calculators**
 
-GOSoX version: `4.0-dev`  
-REDSoX: existing implementation (unchanged in this update)
+Version: `4.0-dev`  
 
 Authors: Swati Ravi, Niko Kopparapu, and Herman Marshall
 
