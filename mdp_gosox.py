@@ -23,6 +23,7 @@ Run a custom source with:
 """
 
 import math
+import os
 import warnings
 import numpy as np
 from pathlib import Path
@@ -35,7 +36,9 @@ ZERO_ORDER_DE = 0.005
 MIRROR_AREA_SCALE = 1.0
 CM_PER_PC = 3.0856776e18      # cm
 
-__version__ = "3.0"
+__version__ = "4.0-dev"
+MDP_CONSTANT = 4.292
+THROUGHPUT = 0.78 * 0.81 * 0.83 * 0.918
 
 WELCOME_BANNER = f"""
 ============================================================
@@ -367,6 +370,7 @@ def ism_tb_pyxspec(E_keV, NH_cm2, abund="wilm", xsect=None):
     except Exception:
         pass
 
+    xspec.AllData.clear()
     m = xspec.Model("TBabs*powerlaw")
     nh_1e22 = float(NH_cm2) / 1e22
     m.setPars(nh_1e22, 0.0, 1.0)
@@ -445,63 +449,26 @@ def ism_tb(E_keV, NH_cm2):
         return ism_tb_approx(E_keV, NH_cm2)
 
 def read_eff_tsv(fname):
-    """
-    Read diffraction efficiency tables from a TSV file.
+    """Read the updated wavelength-angle grid for orders 0 through 4."""
+    data = np.loadtxt(fname)
+    wave, wi = np.unique(data[:, 0], return_inverse=True)
+    theta, ti = np.unique(data[:, 1], return_inverse=True)
+    if data.shape[1] != 7 or len(data) != len(wave)*len(theta) or len(set(zip(wi, ti))) != len(data):
+        raise ValueError("Invalid grating calibration grid")
+    orders = []
+    for col in range(2, 7):
+        grid = np.empty((len(wave), len(theta)))
+        grid[wi, ti] = data[:, col]
+        orders.append(grid)
+    return 10*wave, theta, *orders
 
-    The input file is assumed to contain wavelength-angle grids with
-    diffraction efficiencies for orders 0, +1, and +2. The data are
-    reshaped into 2D arrays indexed by wavelength and diffraction angle.
+def band_masks(wave, lam1, lam2):
+    lower = np.broadcast_to(lam1, (2,))
+    upper = np.broadcast_to(lam2, (2,))
+    if np.any(lower >= upper):
+        raise ValueError("Invalid wavelength bounds")
+    return tuple((wave >= a)&(wave < b) for a,b in zip(lower,upper))
 
-    Parameters
-    ----------
-    fname : str
-        Path to the efficiency table.
-
-    Returns
-    -------
-    wave : numpy.ndarray
-        Wavelength grid in Angstroms.
-    theta : numpy.ndarray
-        Diffraction angle grid in degrees.
-    eff0, eff1, eff2 : numpy.ndarray
-        Efficiency arrays for orders 0, +1, and +2 with shape
-        (nwave, nangle).
-
-    Raises
-    ------
-    ValueError
-        If the file format is invalid or the wavelength/angle grids
-        cannot be inferred.
-    """
-    data = np.genfromtxt(fname, dtype=float)
-    if data.ndim != 2 or data.shape[1] < 6:
-        raise ValueError(f"{fname}: expected >= 6 numeric columns")
-
-    wave_nm = data[:, 0]
-    angle0 = data[:, 1]
-    o0 = data[:, 3]
-    o1 = data[:, 4]
-    o2 = data[:, 5]
-
-    wave = 10.0 * wave_nm[angle0 == 0.0]                 # Å
-    theta = angle0[np.isclose(wave_nm, 1.5)]              # deg
-
-    nwave = wave.size
-    nangle = theta.size
-    if nwave == 0 or nangle == 0:
-        raise ValueError(f"{fname}: could not infer wave/theta axes (check file format)")
-
-    eff0 = np.zeros((nwave, nangle), dtype=float)
-    eff1 = np.zeros((nwave, nangle), dtype=float)
-    eff2 = np.zeros((nwave, nangle), dtype=float)
-
-    for i in range(nwave):
-        ii = i * nangle
-        eff0[i, :] = o0[ii:ii + nangle]
-        eff1[i, :] = o1[ii:ii + nangle]
-        eff2[i, :] = o2[ii:ii + nangle]
-
-    return wave, theta, eff0, eff1, eff2
 
 def mdp_gosox(
     wave, nlam, lam1, lam2,
@@ -547,10 +514,10 @@ def mdp_gosox(
     Returns
     -------
     rate1 : float
-        First-order source count rate within the selected wavelength
+        Polarized source count rate within the selected wavelength
         band, in counts s^-1.
     counts : float
-        Total first-order source counts within the selected band.
+        Total polarized source counts within the selected band.
     mdp : float
         Full-band 99% confidence minimum detectable polarization,
         expressed as a fraction.
@@ -580,13 +547,13 @@ def mdp_gosox(
     modfactor_lo = np.asarray(modfactor_lo, dtype=float)
     modfactor_hi = np.asarray(modfactor_hi, dtype=float)
 
-    oklam = np.where((wave >= lam1) & (wave < lam2))[0]
+    lo_mask, hi_mask = band_masks(wave, lam1, lam2)
 
     rate1_lam_lo = nlam * area1_lam_lo
     rate1_lam_hi = nlam * area1_lam_hi
 
     rate1_tot = np.sum(rate1_lam_lo + rate1_lam_hi)
-    rate1 = np.sum(rate1_lam_lo[oklam] + rate1_lam_hi[oklam])
+    rate1 = np.sum(rate1_lam_lo[lo_mask]) + np.sum(rate1_lam_hi[hi_mask])
     counts = exptime * rate1
 
     # Full-band MDP
@@ -599,147 +566,79 @@ def mdp_gosox(
         mdp = np.inf
     else:
         bg_factor = math.sqrt(1.0 + bg / rate1_tot)
-        mdp_const = 4.29 * bg_factor / math.sqrt(exptime)
+        mdp_const = MDP_CONSTANT * bg_factor / math.sqrt(exptime)
         mdp = mdp_const / math.sqrt(denom_full)
 
     # Band-limited MDP
     denom_band = np.sum(
-        modfactor_lo[oklam]**2 * rate1_lam_lo[oklam] +
-        modfactor_hi[oklam]**2 * rate1_lam_hi[oklam]
+        modfactor_lo[lo_mask]**2 * rate1_lam_lo[lo_mask]
+    ) + np.sum(modfactor_hi[hi_mask]**2 * rate1_lam_hi[hi_mask]
     )
 
     if rate1 <= 0 or denom_band <= 0:
         mdp_band = np.inf
     else:
         bg_factor = math.sqrt(1.0 + bg / rate1)
-        mdp_const = 4.29 * bg_factor / math.sqrt(exptime)
+        mdp_const = MDP_CONSTANT * bg_factor / math.sqrt(exptime)
         mdp_band = mdp_const / math.sqrt(denom_band)
 
     if verbose:
-        print(f"; {src_name}, rate1, Cnt, MDP_full, MDP_band")
-        print(
-            f"  rate1={rate1:.6e}  counts={counts:.6e}  "
-            f"mdp={mdp:.6g}  mdp_band={mdp_band:.6g}"
-        )
+        print(f"  {'Source':<42} {src_name}")
+        print(f"  {'Polarized count rate (selected band)':<42} {rate1:.6g} cts/s")
+        print(f"  {'Expected polarized source counts':<42} {counts:,.2f}")
+        print(f"  {'Full-band MDP (99% confidence)':<42} {mdp:.4%}")
+        print(f"  {'Selected-band MDP (99% confidence)':<42} {mdp_band:.4%}")
 
     return rate1, counts, mdp, mdp_band
 
-def build_effective_areas(data_dir: Path, wave):
-    """
-    Construct GOSoX effective area and modulation factor arrays.
-
-    Combines mirror geometric area, multilayer reflectivities, detector
-    quantum efficiency, optical blocking filter transmission, and grating
-    diffraction efficiencies to compute the wavelength-dependent effective
-    areas for the polarized first diffraction orders.
-
-    Parameters
-    ----------
-    data_dir : pathlib.Path
-        Directory containing the GOSoX response and efficiency files.
-    wave : array-like
-        Wavelength grid in Angstroms.
-
-    Returns
-    -------
-    area1_lam_lo, area1_lam_hi : numpy.ndarray
-        Effective area contributions for the lower and upper polarized
-        first-order beams.
-    modfactor_lo, modfactor_hi : numpy.ndarray
-        Modulation factors for the lower and upper polarized beams.
-    geom_area : float
-        Net geometric collecting area after obscuration losses.
-    detqe_filt : numpy.ndarray
-        Detector quantum efficiency including optical blocking filter
-        transmission.
-    """
-    wave = np.asarray(wave, dtype=float)
+def build_effective_areas(data_dir, wave, config="updated", mirror_model="detailed"):
+    """Return bin-integrated polarized areas and instrument diagnostics."""
     dlam = wave[1] - wave[0]
-    nrg = HC_KEV_ANG / wave  # keV
-    
-    # modulation factor arrays
-    modfactor_lo = np.minimum(0.95 + 0.01 * (wave - 50.0) / 20.0, 1.0)
-    modfactor_hi = np.minimum(0.923 - 0.006 * (wave - 50.0) / 20.0, 1.0)
-
-    # geometric area scalar
-    cat_l1_obscur = 0.78
-    cat_l2_obscur = 0.81
-    cat_obscur = cat_l1_obscur * cat_l2_obscur
-    l3_obscur = 0.83
-
-    mirror_baseline = 409.0
-    mirror_area = (0.89**2) * mirror_baseline
-    mirror_mount_transmission = (1.0 - 0.07) * 0.95
-
-    geom_area = l3_obscur * cat_obscur * mirror_mount_transmission * mirror_area  # cm^2
-
-    # ML reflectivities (read, interpolate to wave)
-    lam_hi, refl_hi = load_two_cols_forgiving(data_dir / "ml_redsox_40.txt")
-    lam_lo, refl_lo = load_two_cols_forgiving(data_dir / "ml_redsox_50.txt")
-
-    ml_eff_lo = idl_interpol(refl_lo, lam_lo, wave)
-    ml_eff_hi = idl_interpol(refl_hi, lam_hi, wave)
-
-    # 3/15/25 correction from pol'd beam to unpol'd reflectivity 
-    rs_over_rp_lo = (1.0 - modfactor_lo) / (1.0 + modfactor_lo)
-    ref_factor_lo = 0.97 * (1.0 + rs_over_rp_lo) / (0.97 + 0.03 * rs_over_rp_lo)
-    ml_eff_lo = ref_factor_lo * ml_eff_lo
-
-    rs_over_rp_hi = (1.0 - modfactor_hi) / (1.0 + modfactor_hi)
-    ref_factor_hi = 0.97 * (1.0 + rs_over_rp_hi) / (0.97 + 0.03 * rs_over_rp_hi)
-    ml_eff_hi = ref_factor_hi * ml_eff_hi
-
-    # losses/jitter are currently zeroed in IDL (ml_refl_* = ml_eff_*)
-    ml_refl_lo = ml_eff_lo.copy()
-    ml_refl_hi = ml_eff_hi.copy()
-
-    # 3/15/25 linearity losses 
-    linearity_loss = 0.147
-    ml_refl_lo *= (1.0 - linearity_loss)
-    ml_refl_hi *= (1.0 - linearity_loss)
-
-    # detector QE 
-    nrg_kev_qe, qe = load_two_cols_forgiving(data_dir / "ccd097.txt")
-    detqe = idl_interpol(qe, nrg_kev_qe, nrg)
-
-    # OBF transmission
-    nrg_al, trans_al = load_two_cols_forgiving(data_dir / "aluminum_transmission.txt")
-    nrg_poly, trans_poly = load_two_cols_forgiving(data_dir / "polyimide_transmission.txt")
-
-    al_thick_nm = 25.0
-    poly_thick_nm = 45.0
-    al_tau = al_thick_nm / 100.0       # referenced to 0.1 micron = 100 nm
-    poly_tau = poly_thick_nm / 100.0
-
-    trans_al_on = idl_interpol(trans_al, 0.001 * nrg_al, nrg)
-    trans_poly_on = idl_interpol(trans_poly, 0.001 * nrg_poly, nrg)
-
-    # mesh factor 0.82 
-    trans_obf = 0.82 * (trans_al_on ** al_tau) * (trans_poly_on ** poly_tau)
-    detqe_filt = trans_obf * detqe
-
-    # grating efficiencies and blaze angle selection
-    wave_eff, theta, eff0, eff1, eff2 = read_eff_tsv(data_dir / "Si_4um_deep_for_MDP.tsv")
-    target_theta = 0.7
-    iangle = int(np.argmin(np.abs(theta - target_theta)))
-
-    eff1_theta = eff1[:, iangle]
-
-    # interpolate efficiencies onto wave grid (IDL interpol(eff[*,iangle], wave_eff, wave))
-    eff1_on = idl_interpol(eff1_theta, wave_eff, wave)
-
-    # IDL " > 0" clamps to 0 for negatives
-    eff1_on = np.maximum(eff1_on, 0.0)
-
-    # assemble EA integrand arrays 
-    area1_lam_lo = 0.5 * dlam * geom_area * detqe_filt * ml_refl_lo * eff1_on
-    area1_lam_hi = 0.5 * dlam * geom_area * detqe_filt * ml_refl_hi * eff1_on
-
-    # clamp (IDL >0)
-    area1_lam_lo = np.maximum(area1_lam_lo, 0.0)
-    area1_lam_hi = np.maximum(area1_lam_hi, 0.0)
-
-    return area1_lam_lo, area1_lam_hi, modfactor_lo, modfactor_hi, geom_area, detqe_filt
+    energy = HC_KEV_ANG / wave
+    mirror = np.loadtxt(data_dir / "redsoxAreaInf.txt", delimiter=",", skiprows=1)
+    if mirror_model == "idl":
+        mirror_area = np.where(energy < 0.852, 183.8, 0.0)
+    else:
+        mirror_area = MIRROR_AREA_SCALE * idl_interpol(mirror[:, 1], mirror[:, 0], energy)
+    geom_area = mirror_area * THROUGHPUT
+    qe_e, qe = load_two_cols_forgiving(data_dir / "gsense400sqbsi.txt")
+    detqe = np.clip(idl_interpol(qe, qe_e, energy), 0, 1)
+    gw, theta, e0, e1, e2, e3, e4 = read_eff_tsv(data_dir / "Si_4_v2.tsv")
+    mu_lo, mu_hi = np.full_like(wave, .95), np.full_like(wave, .92)
+    def reflectivity(filename, mu):
+        w, r = load_two_cols_forgiving(data_dir / filename)
+        ratio = (1-mu)/(1+mu)
+        return np.clip(idl_interpol(r, w, wave)*.97*(1+ratio)/(.97+.03*ratio)*.853, 0, 1)
+    rlo = reflectivity("ml_redsox_50.txt", mu_lo)
+    rhi = reflectivity("ml_redsox_40.txt", mu_hi)
+    def efficiency(grid, angle):
+        idx = np.flatnonzero(np.isclose(theta, angle))
+        if len(idx) != 1:
+            raise ValueError(f"Missing blaze angle {angle}")
+        return np.clip(idl_interpol(grid[:, idx[0]], gw, wave), 0, 1)
+    base = .5*dlam*geom_area*detqe
+    def first(angle):
+        lo = base*rlo*efficiency(e1, angle)
+        hi = base*rhi*efficiency(e1, angle)
+        lo[(wave > 55.2)&(wave < 57.5)] = 0
+        hi[(wave > 46.6)&(wave < 48.6)] = 0
+        return lo, hi
+    nom_lo, nom_hi = first(.7)
+    angle = .7 if config == "nominal" else .9
+    lo, hi = first(angle)
+    # Restrict first-order response to the instrument bandpass
+    lo[(wave < 31.0) | (wave >= (62.0 if config == "nominal" else 64.0))] = 0.0
+    hi[(wave < 31.0) | (wave >= (62.0 if config == "nominal" else 55.0))] = 0.0
+    def third(a,b,ra,rb):
+        return np.where((wave >= a)&(wave <= b), np.interp(wave,[a,b],[ra,rb]),0)
+    o3lo = base*efficiency(e3,angle)*third(21.2,27,.0225,.017)
+    o3hi = base*efficiency(e3,angle)*third(17.9,22.8,.031,.023)
+    if config == "nominal":
+        o3lo[:] = 0
+        o3hi[:] = 0
+    omega = (40/60*6/60)/3600/(180/np.pi)**2
+    bg = 1.5e-5*(25/82)*(34+29)*3 + 540*.005*omega*np.sum(nom_lo+nom_hi)*.3**2/HC_KEV_ANG
+    return lo, hi, o3lo, o3hi, mu_lo, mu_hi, geom_area, detqe, mirror_area, bg
 
 def run_all_sources(
     wave, nrg, lam1, lam2,
@@ -1022,20 +921,21 @@ def run_all_sources(
 
     # Combined forward and inverse MDP results table
     print("\nGOSoX Sample Source Results")
+    print("=" * 64)
     print(
-        f"Exposure: {exptime:.1f} s ({exptime / 1000.0:.3f} ks) | "
-        f"Band: {lam1:.1f}-{lam2:.1f} A | "
-        f"Background: {bg:.4f} cts/s"
+        f"Exposure: {exptime:,.1f} s ({exptime / 1000.0:,.3f} ks)\n"
+        f"Count rates and MDPs use the selected bands (except zeroth order).\n"
+        f"Recovered exposure is calculated from the selected-band MDP."
     )
     print()
 
     header = (
         f"{'Source':<20} "
-        f"{'R0 (cts/s)':>11} "
-        f"{'R1 (cts/s)':>11} "
-        f"{'Counts':>10} "
-        f"{'MDP99 (%)':>10} "
-        f"{'T_inv (ks)':>11}"
+        f"{'Zero (cts/s)':>14} "
+        f"{'Pol. (cts/s)':>14} "
+        f"{'Pol. counts':>14} "
+        f"{'MDP99 (%)':>12} "
+        f"{'Recovered (ks)':>16}"
     )
 
     print(header)
@@ -1053,15 +953,101 @@ def run_all_sources(
 
         print(
             f"{src_name:<20} "
-            f"{extended_rates[src_name]:11.4f} "
-            f"{rate1:11.5f} "
-            f"{counts:10.2f} "
-            f"{100.0 * mdp_band:10.2f} "
-            f"{recovered_exptime / 1000.0:11.4f}"
+            f"{extended_rates[src_name]:14.6g} "
+            f"{rate1:14.6g} "
+            f"{counts:14,.2f} "
+            f"{100.0 * mdp_band:12.2f} "
+            f"{recovered_exptime / 1000.0:16,.4f}"
         )
 
     print("-" * len(header))
     return results
+
+def run_observing_plan(wave, nrg, lam1, lam2,
+                       area1_lam_lo, area1_lam_hi,
+                       modfactor_lo, modfactor_hi, bg,
+                       obs_efficiency=0.35, mission_years=0.5):
+    """Evaluate the 20 active sources in runsources2.pro.
+
+    The IDL spectral prescriptions, target MDPs and observation
+    multiplicities are retained. Absorption and blackbody evaluation
+    use the existing Python implementations.
+    """
+    if not 0 < obs_efficiency <= 1 or not np.isfinite(mission_years) or mission_years <= 0:
+        raise ValueError("Observing efficiency must be in (0, 1] and mission duration positive.")
+
+    def bb(kt, radius, distance):
+        return (radius / (distance * CM_PER_PC))**2 * bbspec(wave, kt)
+
+    def pl(norm, slope):
+        return norm * nrg**(-slope)
+
+    def thermal(norm, kt):
+        return norm * nrg**2 / np.expm1(nrg / kt)
+
+    def harmonic(a, b):
+        return 1.0 / (1.0/a + 1.0/b)
+
+    # Each entry: source, target MDP, visits, NH, unabsorbed spectrum.
+    # Spectra are in photons per Angstrom after conversion where needed.
+    jac = nrg**2 / HC_KEV_ANG
+    catalog = [
+        ("RX J1856", .10, 1, 8e19, bb(.06228, 4.95e5, 130)),
+        ("RX J0720", .10, 1, .886e20, bb(.0924, 4.5e5, 300)),
+        ("RX J1308", .10, 1, 1.6e20, bb(.0783, 6.7e5, 300)),
+        ("PSR B0656", .10, 1, .12e20, bb(.0679, 9.53e5, 300) + bb(.170, .373e5, 300)),
+        ("Her X-1", .05, 3, 1.5e20, jac * thermal(440., .11)),
+        ("Mk 421", .08, 3, 1.45e20, jac * pl(.25, 2.7)),
+        ("Mk 501", .08, 3, 1.69e20, jac * .045 * nrg**(-2.0 - .1*np.log(nrg))),
+        ("PKS 2155", .08, 3, 1.36e20, jac * pl(.04, 2.8)),
+        ("TOO blazar", .10, 1, 2e20, jac * harmonic(pl(.02, 2.30), pl(.0110, 1.44))),
+        ("Mk 478", .05, 1, 9.8e19, jac * (pl(.0033, 3.03) + pl(.00028, 1.4))),
+        # IDL computes absorption for 1H 0419 but does not apply it.
+        ("1H 0419", .05, 1, 0., jac * (pl(.0035, 1.88) + thermal(3300., .031) + thermal(6., .110) + thermal(.05, .252))),
+        ("TOO TDE", .10, 1, 1.3e20, jac * harmonic(pl(.01, 2.61), pl(.003, 2.63))),
+        # Use the NH actually passed to ism_tb in IDL.
+        ("QQ Vul", .08, 1, 6e18, jac * pl(.00144, 5.53)),
+        ("EX Hya", .08, 1, 6e18, jac * pl(.0169, 1.266)),
+        ("Hz 43", .03, 1, 0., 4.2e-4 * (wave/50.)**(-9.)),
+        ("Sco X-1", .02, 1, 1.17e21, jac * 27.4 * np.exp(-nrg/2.92)/nrg * 1.5),
+        ("Cyg X-1", .02, 1, 5.3e21, 8.6e-29 * bbspec(wave, .35/2.)),
+        ("XTE J1118+480", .02, 1, 8e19, jac * pl(.3, 1.92)),
+        ("Swift J1727, hard", .02, 1, 3.5e21, jac * pl(68., 2.305)),
+        ("Swift J1727, soft", .02, 1, 5e21, jac * pl(12.5, 3.65)),
+    ]
+
+    results = []
+    for name, target, visits, nh, spectrum in catalog:
+        nlam = spectrum * ism_tb(nrg, nh) if nh else spectrum
+        exposure = exposure_for_target_mdp(
+            wave, nlam, lam1, lam2,
+            area1_lam_lo, area1_lam_hi,
+            modfactor_lo, modfactor_hi, bg, target
+        )
+        results.append((name, target, visits, exposure, visits * exposure))
+
+    print("\nGOSoX Observing Plan")
+    print("=" * 64)
+    header = (f"{'Source':<20} {'MDP99 (%)':>10} {'Visits':>7} "
+              f"{'Exposure/visit (ks)':>20} {'Total (ks)':>16}")
+    print(header)
+    print("-" * len(header))
+    for name, target, visits, exposure, total in results:
+        print(f"{name:<20} {100*target:10.2f} {visits:7d} "
+              f"{exposure/1000:20,.3f} {total/1000:16,.3f}")
+    print("-" * len(header))
+    total_time = sum(row[4] for row in results)
+    duration = total_time / 86400. / obs_efficiency / 365.
+    margin = (mission_years - duration) / mission_years
+    print(f"  {'Number of sources':<42} {len(results)}")
+    print(f"  {'Number of observations':<42} {sum(row[2] for row in results)}")
+    print(f"  {'Total science exposure':<42} {total_time/1000:,.3f} ks")
+    print(f"  {'Observing efficiency':<42} {obs_efficiency:.2%}")
+    print(f"  {'Required mission duration':<42} {duration:.6f} years")
+    print(f"  {'Allocated mission duration':<42} {mission_years:g} years")
+    print(f"  {'Mission time margin':<42} {margin:.2%}")
+    return results
+
 
 def parse_args():
     """
@@ -1112,7 +1098,7 @@ def parse_args():
 
     subparsers = parser.add_subparsers(dest="mode", required=True)
 
-    subparsers.add_parser(
+    samples = subparsers.add_parser(
         "samples",
         help="Run the built-in benchmark source library.",
         description=(
@@ -1131,12 +1117,14 @@ def parse_args():
     )
 
     custom.add_argument("--name", type=str, default="Custom Source")
-    custom.add_argument("--nh", type=float, required=True)
-    custom.add_argument(
+    custom.add_argument("--nh", type=float, default=None)
+    model_input = custom.add_mutually_exclusive_group(required=True)
+    model_input.add_argument(
         "--model",
-        choices=["blackbody", "powerlaw", "bb+bb", "pl+pl", "bb+pl"],
-        required=True
+        choices=["blackbody", "powerlaw", "bb+bb", "pl+pl", "bb+pl", "xspec"],
     )
+    model_input.add_argument("--xcm", type=Path, help="Restore a trusted XSPEC save file.")
+    custom.add_argument("--xcm-group", type=int, default=None, help="XSPEC data group to use (default: 1).")
 
     # Blackbody component 1
     custom.add_argument("--kt1", type=float)
@@ -1154,9 +1142,9 @@ def parse_args():
     custom.add_argument("--norm2", type=float)
     custom.add_argument("--slope2", type=float)
 
-    custom.add_argument("--lam1", type=float, default=32.0)
-    custom.add_argument("--lam2", type=float, default=62.0)
-    custom.add_argument("--exptime", type=float, default=300.0)
+    
+    
+    
     custom.add_argument(
         "--target-mdp",
         type=float,
@@ -1164,9 +1152,143 @@ def parse_args():
         help="Target 99%% MDP as a fraction (e.g., 0.05 for 5%%). "
              "Calculates required exposure time instead of using --exptime."
     )
-    custom.add_argument("--bg", type=float, default=0.002)
+    custom.add_argument("--expression")
+    custom.add_argument("--params", type=float, nargs="+")
+    obsplan = subparsers.add_parser(
+        "obsplan", help="Evaluate the 20-source IDL observing plan."
+    )
+    obsplan.add_argument("--obs-efficiency", type=float, default=0.35)
+    obsplan.add_argument("--mission-years", type=float, default=0.5)
+    for command in (samples, custom, obsplan):
+        command.add_argument("--config", choices=["nominal", "updated"], default="updated")
+        command.add_argument("--mirror-model", choices=["detailed", "idl"], default="detailed")
+        command.add_argument("--lam1", type=float, nargs="+")
+        command.add_argument("--lam2", type=float, nargs="+")
+        if command is not obsplan:
+            command.add_argument("--exptime", type=float, default=300.)
+        else:
+            command.set_defaults(exptime=300.)
+        command.add_argument("--bg", type=float)
+        command.add_argument("--zero-obscuration", action="store_true", help="Apply additional throughput to legacy broadband imaging response")
 
-    return parser.parse_args()
+    args = parser.parse_args()
+    if args.mode == "custom":
+        if args.xcm is not None:
+            if any(getattr(args, key) is not None for key in (
+                "nh", "expression", "params", "kt1", "omega1", "kt2",
+                "omega2", "norm1", "slope1", "norm2", "slope2"
+            )):
+                parser.error("--xcm cannot be combined with manual spectral parameters")
+            if args.xcm_group is not None and args.xcm_group < 1:
+                parser.error("--xcm-group must be positive")
+        elif args.xcm_group is not None:
+            parser.error("--xcm-group requires --xcm")
+    return args
+
+def xspec_photon_spectrum(energy, expression, parameters):
+    """
+    Evaluate an XSPEC spectral model and return photon flux density
+    in photons cm^-2 s^-1 keV^-1.
+    """
+    import xspec
+
+    energy = np.asarray(energy, dtype=float)
+
+    xspec.Xset.chatter = 0
+    xspec.Xset.logChatter = 0
+    xspec.Xset.abund = "wilm"
+    xspec.Xset.xsect = "vern"
+
+    xspec.AllModels.clear()
+    xspec.AllData.clear()
+
+    emin = max(0.001, float(energy.min()) * 0.95)
+    emax = float(energy.max()) * 1.05
+    nbins = max(5000, len(energy))
+
+    xspec.AllModels.setEnergies(
+        f"{emin} {emax} {nbins} log"
+    )
+
+    model = xspec.Model(expression)
+
+    if parameters is not None:
+        if len(parameters) != model.nParameters:
+            raise ValueError(
+                f"Model requires {model.nParameters} parameters, "
+                f"but {len(parameters)} were supplied."
+            )
+
+        model.setPars(*parameters)
+
+    # Spectrum index 0 is used when no data are loaded
+    edges = np.asarray(model.energies(0), dtype=float)
+    flux = np.asarray(model.values(0), dtype=float)
+
+    # Convert integrated photon flux to photon flux density
+    widths = np.diff(edges)
+    centers = 0.5 * (edges[:-1] + edges[1:])
+    photon_flux = flux / widths
+
+    return np.interp(
+        energy,
+        centers,
+        photon_flux,
+        left=0.0,
+        right=0.0
+    )
+
+
+def xcm_photon_spectrum(energy, filename, group=1):
+    """Restore an XSPEC fit and evaluate its saved photon model without refitting.
+
+    Supports a single unnamed source model. Linked parameters are evaluated
+    before the original data and models are cleared. Relative paths in the
+    save file are resolved from its parent directory.
+    """
+    import xspec
+
+    filename = Path(filename).expanduser().resolve(strict=True)
+    energy = np.asarray(energy, dtype=float)
+    cwd = Path.cwd()
+    try:
+        os.chdir(filename.parent)
+        xspec.Xset.chatter = 0
+        xspec.Xset.logChatter = 0
+        xspec.AllModels.clear()
+        xspec.AllData.clear()
+        xspec.Xset.abund = "wilm"
+        xspec.Xset.xsect = "vern"
+        xspec.Xset.restore(str(filename))
+        sources = xspec.AllModels.sources
+        if len(sources) != 1 or sources.get(1) != "":
+            raise ValueError("XCM import requires one unnamed source model")
+        if group > max(1, xspec.AllData.nGroups):
+            raise ValueError(f"XSPEC data group {group} does not exist")
+        saved = xspec.AllModels(group)
+        expression = saved.expression
+        parameters = [saved(i).values[0] for i in range(1, saved.nParameters + 1)]
+
+        # Rebuild the photon model without the original instrument response.
+        # Keep the abundance, cross-section and model settings from the save file.
+        xspec.AllModels.clear()
+        xspec.AllData.clear()
+        emin = max(0.001, float(energy.min()) * 0.95)
+        emax = float(energy.max()) * 1.05
+        nbins = max(5000, len(energy))
+        xspec.AllModels.setEnergies(f"{emin} {emax} {nbins} log")
+        model = xspec.Model(expression)
+        if model.nParameters != len(parameters):
+            raise ValueError("Restored model parameter count changed")
+        model.setPars(*parameters)
+        edges = np.asarray(model.energies(0), dtype=float)
+        flux = np.asarray(model.values(0), dtype=float)
+        widths = np.diff(edges)
+        centers = 0.5 * (edges[:-1] + edges[1:])
+        return np.interp(energy, centers, flux / widths, left=0.0, right=0.0)
+    finally:
+        os.chdir(cwd)
+
 
 def make_custom_source_spectrum(wave, nrg, args):
     """
@@ -1199,6 +1321,14 @@ def make_custom_source_spectrum(wave, nrg, args):
         If the selected model is unknown or required model
         parameters are missing.
     """
+    if getattr(args, "xcm", None) is not None:
+        return xcm_photon_spectrum(nrg, args.xcm, args.xcm_group or 1)*nrg**2/HC_KEV_ANG
+    if args.model == "xspec":
+        if args.nh is not None:
+            raise ValueError("Include absorption in the XSPEC expression, not --nh")
+        return xspec_photon_spectrum(nrg, args.expression, args.params)*nrg**2/HC_KEV_ANG
+    if args.nh is None:
+        raise ValueError("Analytical models require --nh")
     ism = ism_tb(nrg, args.nh)
 
     if args.model == "blackbody":
@@ -1254,22 +1384,22 @@ def exposure_for_target_mdp(wave, nlam, lam1, lam2,
     if not np.isfinite(target_mdp) or target_mdp <= 0:
         raise ValueError("Target MDP must be a positive finite fraction.")
 
-    oklam = (wave >= lam1) & (wave < lam2)
+    lo_mask, hi_mask = band_masks(wave, lam1, lam2)
 
     rate_lo = nlam * area1_lam_lo
     rate_hi = nlam * area1_lam_hi
 
-    rate1 = np.sum(rate_lo[oklam] + rate_hi[oklam])
+    rate1 = np.sum(rate_lo[lo_mask]) + np.sum(rate_hi[hi_mask])
 
     denom = np.sum(
-        modfactor_lo[oklam]**2 * rate_lo[oklam] +
-        modfactor_hi[oklam]**2 * rate_hi[oklam]
+        modfactor_lo[lo_mask]**2 * rate_lo[lo_mask]
+    ) + np.sum(modfactor_hi[hi_mask]**2 * rate_hi[hi_mask]
     )
 
     if rate1 <= 0 or denom <= 0:
         raise ValueError("Source count rate or modulation denominator is zero.")
 
-    exptime = (4.29 / target_mdp)**2 * (1.0 + bg / rate1) / denom
+    exptime = (MDP_CONSTANT / target_mdp)**2 * (1.0 + bg / rate1) / denom
 
     return exptime
 
@@ -1291,14 +1421,14 @@ def main():
     output_dir.mkdir(exist_ok=True)
 
     # wavelength grid
-    nwave = 1000
-    wave = np.arange(nwave, dtype=float) * 0.001 * 32.0 + 32.0
+    nwave = 5000
+    wave = 10.0 + 0.02*np.arange(nwave)
     dlam = wave[1] - wave[0]
     nrg = HC_KEV_ANG / wave
 
     # Build EA arrays 
-    area1_lam_lo, area1_lam_hi, modfactor_lo, modfactor_hi, geom_area, detqe_filt = \
-        build_effective_areas(data_dir, wave)
+    a1lo, a1hi, a3lo, a3hi, modfactor_lo, modfactor_hi, geom_area, detqe_filt, mirror_area, default_bg = build_effective_areas(data_dir, wave, args.config, args.mirror_model)
+    area1_lam_lo, area1_lam_hi = a1lo+a3lo, a1hi+a3hi
     # Extended zeroth-order response
     energy0, mirror_area0, grating_eff0 = load_extended_zero_order_response(
         data_dir
@@ -1336,52 +1466,51 @@ def main():
     area0_energy = np.maximum(area0_energy, 0.0)
 
 
-    lam1 = getattr(args, "lam1", 32.0)
-    lam2 = getattr(args, "lam2", 62.0)
-    oklam = np.where((wave >= lam1) & (wave < lam2))[0]
-
-    # "grasp" diagnostics 
-    grasp1_tot = float(np.sum(area1_lam_lo + area1_lam_hi))
-    grasp1 = float(np.sum((area1_lam_lo + area1_lam_hi)[oklam]))
-
-    print(f"; Computing EA for angle ~0.7 deg")
-    print(f"; Geom_area scalar (cm^2): {geom_area:.6f}")
-    print(f"; detqe_filt min/max: {float(detqe_filt.min()):.6g} / {float(detqe_filt.max()):.6g}")
-    grasp0 = float(np.trapz(area0_energy, energy0))
-
-    print(
-        f"; Grasp0, Grasp1_tot, Grasp1: "
-        f"{grasp0:.6f}  {grasp1_tot:.6f}  {grasp1:.6f}"
-    )
-
-    # effective_area.txt columns: wave, area1_lo/dlam, area1_hi/dlam
-    np.savetxt(
-        output_dir / "effective_area.txt",
-        np.column_stack([wave[oklam], area1_lam_lo[oklam] / dlam, area1_lam_hi[oklam] / dlam]),
-        fmt="%.6f  %.8e  %.8e",
-        header="wave_A  EA1_lo_cm2  EA1_hi_cm2",
-        comments=""
-    )
-
-    np.savetxt(
-        output_dir / "modulation_factor.txt",
-        np.column_stack([wave[oklam], modfactor_lo[oklam], modfactor_hi[oklam]]),
-        fmt="%.6f  %.8f  %.8f",
-        header="wave_A  modfactor_lo  modfactor_hi",
-        comments=""
-    )
-
-    bg = getattr(args, "bg", 0.002)
-    exptime = getattr(args, "exptime", 300.0)
+    if args.zero_obscuration:
+        area0_energy *= THROUGHPUT
+    lam1 = args.lam1 or ([31.,31.] if args.config == "nominal" else [21.,17.9])
+    lam2 = args.lam2 or ([62.,62.] if args.config == "nominal" else [64.,55.])
+    lo_mask, hi_mask = band_masks(wave, lam1, lam2)
+    bg = default_bg if args.bg is None else args.bg
+    exptime = args.exptime
+    if bg < 0 or exptime <= 0:
+        raise ValueError("Background must be nonnegative and exposure positive")
+    print("Instrument Configuration")
+    print("=" * 64)
+    print(f"  {'Grating configuration':<42} {args.config.capitalize()}")
+    print(f"  {'Polarimetric mirror model':<42} {args.mirror_model}")
+    print(f"  {'Mirror area after throughput factors':<42} {geom_area.min():.6f} - {geom_area.max():.6f} cm^2")
+    print(f"  {'Background count rate':<42} {bg:.8g} cts/s")
+    print(f"  {'Zeroth-order integrated effective area':<42} {np.trapz(area0_energy, energy0):.6f} cm^2 keV")
+    print(f"  {'Polarized integrated effective area':<42} {np.sum(area1_lam_lo[lo_mask])+np.sum(area1_lam_hi[hi_mask]):.6f} cm^2 A")
+    print(f"  {'Low-energy channel wavelength band':<42} {np.broadcast_to(lam1, (2,))[0]:g} - {np.broadcast_to(lam2, (2,))[0]:g} A")
+    print(f"  {'High-energy channel wavelength band':<42} {np.broadcast_to(lam1, (2,))[1]:g} - {np.broadcast_to(lam2, (2,))[1]:g} A")
+    print(f"  {'Zeroth-order energy band':<42} {ZERO_ORDER_EMIN:.2f} - {ZERO_ORDER_EMAX:.2f} keV")
+    def save(name, columns, header):
+        np.savetxt(output_dir / name, np.column_stack(columns), header=header, comments="")
+    save("effective_area_mirror.txt", [wave,nrg,mirror_area,geom_area], "wave_A energy_keV mirror_cm2 throughput_cm2")
+    save("effective_area_zeroth_order.txt", [energy0,area0_energy], "energy_keV EA0_cm2")
+    for name,lo,hi in [("first_order",a1lo,a1hi),("third_order",a3lo,a3hi),("polarized_total",area1_lam_lo,area1_lam_hi)]:
+        save(f"effective_area_{name}.txt", [wave,lo/dlam,hi/dlam,(lo+hi)/dlam], "wave_A EA_lo_cm2 EA_hi_cm2 EA_total_cm2")
+    save("effective_area.txt", [wave,np.where(lo_mask,a1lo,0)/dlam,np.where(hi_mask,a1hi,0)/dlam], "wave_A EA1_lo_cm2 EA1_hi_cm2")
+    save("modulation_factor.txt", [wave,modfactor_lo,modfactor_hi], "wave_A modfactor_lo modfactor_hi")
 
     if args.mode == "samples":
-        print("; Running all source blocks from IDL driver...")
+        print("\nEvaluating built-in sample sources...")
         _ = run_all_sources(
             wave, nrg, lam1, lam2,
             area1_lam_lo, area1_lam_hi,
             modfactor_lo, modfactor_hi,
             exptime, bg,
             energy0, area0_energy
+        )
+
+    elif args.mode == "obsplan":
+        run_observing_plan(
+            wave, nrg, lam1, lam2,
+            area1_lam_lo, area1_lam_hi,
+            modfactor_lo, modfactor_hi, bg,
+            args.obs_efficiency, args.mission_years
         )
 
     elif args.mode == "custom":
@@ -1405,13 +1534,24 @@ def main():
                 modfactor_lo, modfactor_hi,
                 bg, args.target_mdp
             )
-            print(f"; Required exposure: {exptime:.3f} s")
+        print(f"\nSource Results: {args.name}")
+        print("=" * 64)
+        if args.xcm is not None:
+            print(f"  {'XSPEC save file':<42} {args.xcm}")
+            print(f"  {'XSPEC data group':<42} {args.xcm_group or 1}")
+        if args.target_mdp is not None:
+            print(f"  {'Target MDP (99% confidence)':<42} {args.target_mdp:.4%}")
+            print(f"  {'Required exposure':<42} {exptime:,.3f} s ({exptime / 1000:,.3f} ks)")
+        else:
+            print(f"  {'Exposure':<42} {exptime:,.3f} s ({exptime / 1000:,.3f} ks)")
 
         print(
-            f"; Zeroth-order rate (0.20-4.00 keV): "
+            f"  {'Zeroth-order count rate (0.20-4.00 keV)':<42} "
             f"{rate0_extended:.6f} cts/s"
         )
 
+        print(f"  {'First-order count rate (selected band)':<42} {np.sum(nlam[lo_mask]*a1lo[lo_mask])+np.sum(nlam[hi_mask]*a1hi[hi_mask]):.6g} cts/s")
+        print(f"  {'Third-order count rate (selected band)':<42} {np.sum(nlam[lo_mask]*a3lo[lo_mask])+np.sum(nlam[hi_mask]*a3hi[hi_mask]):.6g} cts/s")
         _ = mdp_gosox(
             wave, nlam, lam1, lam2,
             area1_lam_lo, area1_lam_hi,
