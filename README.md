@@ -33,7 +33,7 @@ The instrument response is constructed from:
 
 The resulting response is folded through a source spectrum to estimate count rates and polarization sensitivity.
 
-The GOSoX development version includes first- and third-order spectropolarimetric responses, a separate energy-dependent zeroth-order imaging response over 0.2â4.0 keV, and an observing-plan calculator. The REDSoX implementation is unchanged.
+The GOSoX development version includes first- and third-order spectropolarimetric responses, a separate energy-dependent zeroth-order imaging response over 0.2–4.0 keV, and an observing-plan calculator. The REDSoX implementation is unchanged.
 
 This software is intended for scientific and educational use and comes with ABSOLUTELY NO WARRANTY.
 
@@ -48,7 +48,7 @@ This software is intended for scientific and educational use and comes with ABSO
 * Instrument throughput diagnostics
 * Full-band MDP calculations
 * User-defined wavelength-band MDP calculations
-* Extended zeroth-order effective area over 0.2â4.0 keV for GOSoX
+* Extended zeroth-order effective area over 0.2–4.0 keV for GOSoX
 * Separate zeroth-order imaging and dispersed responses
 * GOSoX nominal and updated grating configurations, with third-order sensitivity in the updated configuration
 * GOSoX detailed and IDL-reference polarimetric mirror models
@@ -101,9 +101,9 @@ python3 -m pip install numpy
 
 For accurate interstellar absorption calculations, installation of **PyXspec** is strongly recommended. PyXspec is distributed with HEASoft/XSPEC and may require a separate installation and environment configuration. See the [official PyXspec documentation](https://heasarc.gsfc.nasa.gov/docs/software/xspec/python/html/).
 
-The calculators preferentially use the XSPEC `TBabs` absorption model with Wilms et al. (`wilm`) abundances and Verner (`vern`) cross sections. The hydrogen column density, `--nh`, is specified in cmâ»Â².
+The calculators preferentially use the XSPEC `TBabs` absorption model with Wilms et al. (`wilm`) abundances and Verner (`vern`) cross sections. The hydrogen column density, `--nh`, is specified in cm⁻².
 
-For the built-in analytical spectra, if PyXspec is unavailable or its absorption calculation fails, the code automatically falls back to an approximate photoelectric absorption prescription proportional to Eâ»Â³. This approximation does not reproduce detailed absorption-edge structure and may affect predicted count rates, particularly for heavily absorbed sources. The GOSoX `--model xspec` and `--xcm` interfaces require a working PyXspec installation and do not have an analytical fallback.
+For the built-in analytical spectra, if PyXspec is unavailable or its absorption calculation fails, the code automatically falls back to an approximate photoelectric absorption prescription proportional to E⁻³. This approximation does not reproduce detailed absorption-edge structure and may affect predicted count rates, particularly for heavily absorbed sources. The GOSoX `--model xspec` and `--xcm` interfaces require a working PyXspec installation and do not have an analytical fallback.
 
 ---
 
@@ -111,25 +111,25 @@ For the built-in analytical spectra, if PyXspec is unavailable or its absorption
 
 ```text
 MDP/
-âââ mdp_redsox.py
-âââ mdp_gosox.py
-âââ README.md
-âââ LICENSE
-âââ .gitignore
-âââ data/
-â   âââ ml_redsox_40.txt
-â   âââ ml_redsox_50.txt
-â   âââ ccd097.txt
-â   âââ aluminum_transmission.txt
-â   âââ polyimide_transmission.txt
-â   âââ Si_4um_deep_for_MDP.tsv
-â   âââ redsoxAreaInf.txt
-â   âââ grating_efficiency_extended.txt
-â   âââ Si_4_v2.tsv
-â   âââ gsense400sqbsi.txt
-â   âââ test_diskbb.xcm
-â   âââ test_composite.xcm
-âââ outputs/
+├── mdp_redsox.py
+├── mdp_gosox.py
+├── README.md
+├── LICENSE
+├── .gitignore
+├── data/
+│   ├── ml_redsox_40.txt
+│   ├── ml_redsox_50.txt
+│   ├── ccd097.txt
+│   ├── aluminum_transmission.txt
+│   ├── polyimide_transmission.txt
+│   ├── Si_4um_deep_for_MDP.tsv
+│   ├── redsoxAreaInf.txt
+│   ├── grating_efficiency_extended.txt
+│   ├── Si_4_v2.tsv
+│   ├── gsense400sqbsi.txt
+│   ├── test_diskbb.xcm
+│   └── test_composite.xcm
+└── outputs/
 ```
 
 ---
@@ -148,23 +148,23 @@ python3 mdp_redsox.py samples
 python3 mdp_gosox.py samples
 ```
 
-Both commands evaluate the built-in benchmark sources using the corresponding instrument response. The default exposure is 300 s. REDSoX retains its existing 32â62 Ã band and 0.002 counts/s background. GOSoX uses the configuration-dependent bands and calculated background described below.
+Both commands evaluate the built-in benchmark sources using the corresponding instrument response. The default exposure is 300 s. REDSoX retains its existing 32–62 &Aring; band and 0.002 counts/s background. GOSoX uses the configuration-dependent bands and calculated background described below.
 
 ### GOSoX Instrument Configuration
 
 | Option | Default | Description |
 |---|---|---|
-| `--config` | `updated` | `nominal` (0.7Â°) or `updated` (0.9Â°) grating configuration |
+| `--config` | `updated` | `nominal` (0.7°) or `updated` (0.9°) grating configuration |
 | `--mirror-model` | `detailed` | Tabulated mirror area or `idl` reference prescription |
-| `--lam1` | Configuration dependent | Lower wavelength bound(s), Ã |
-| `--lam2` | Configuration dependent | Upper wavelength bound(s), Ã |
+| `--lam1` | Configuration dependent | Lower wavelength bound(s), &Aring; |
+| `--lam2` | Configuration dependent | Upper wavelength bound(s), &Aring; |
 | `--bg` | Calculated | Total polarimetric background rate, counts/s |
 | `--zero-obscuration` | Off | Apply additional throughput factors to the broadband zeroth-order response |
 
-| Configuration | Low-energy channel (Ã) | High-energy channel (Ã) | Polarized orders |
+| Configuration | Low-energy channel (&Aring;) | High-energy channel (&Aring;) | Polarized orders |
 |---|---|---|---|
-| Nominal | 31â62 | 31â62 | First |
-| Updated | 21â64 | 17.9â55 | First + third |
+| Nominal | 31–62 | 31–62 | First |
+| Updated | 21–64 | 17.9–55 | First + third |
 
 Wavelength bounds are lower-inclusive and upper-exclusive. Supply one value for both channels or two values in low-energy, high-energy order. These selection bands do not imply nonzero effective area at every wavelength.
 
@@ -179,7 +179,7 @@ The zeroth-order response remains independent of the polarimetric configuration 
 
 ### GOSoX Benchmark Results
 
-The following results were obtained with PyXspec, the updated configuration, detailed mirror, 300 s exposure, default wavelength bounds, and calculated background of approximately 0.00086434821 counts/s. The zeroth-order energy range is 0.2â4.0 keV.
+The following results were obtained with PyXspec, the updated configuration, detailed mirror, 300 s exposure, default wavelength bounds, and calculated background of approximately 0.00086434821 counts/s. The zeroth-order energy range is 0.2–4.0 keV.
 
 | Source | Zero (cts/s) | Pol. (cts/s) | Pol. counts | MDP99 (%) |
 |---|---:|---:|---:|---:|
@@ -220,14 +220,14 @@ python3 mdp_redsox.py custom --help
 python3 mdp_gosox.py custom --help
 ```
 
-The `--nh` parameter specifies the hydrogen column density in cmâ»Â². For power-law models, the normalization is the photon flux density at 1 keV, in photons cmâ»Â² sâ»Â¹ keVâ»Â¹.
+The `--nh` parameter specifies the hydrogen column density in cm⁻². For power-law models, the normalization is the photon flux density at 1 keV, in photons cm⁻² s⁻¹ keV⁻¹.
 
 The default REDSoX observing parameters are:
 
 | Parameter | Default | Description |
 |---|---|---|
-| `--lam1` | 32.0 | Lower wavelength bound (Ã) |
-| `--lam2` | 62.0 | Upper wavelength bound (Ã) |
+| `--lam1` | 32.0 | Lower wavelength bound (&Aring;) |
+| `--lam2` | 62.0 | Upper wavelength bound (&Aring;) |
 | `--exptime` | 300.0 | Exposure time (s) |
 | `--bg` | 0.002 | Background count rate (counts/s) |
 
@@ -241,7 +241,7 @@ The examples below use the REDSoX script. To perform the corresponding calculati
 
 Model:
 
-`F_Î» = Î© B_Î»(T)`
+`F_λ = Ω B_λ(T)`
 
 Example:
 
@@ -259,8 +259,8 @@ Parameters:
 | Parameter | Description |
 |---|---|
 | `--kt1` | Blackbody temperature (keV) |
-| `--omega1` | Geometric normalization, (R/d)Â² |
-| `--nh` | Hydrogen column density (cmâ»Â²) |
+| `--omega1` | Geometric normalization, (R/d)² |
+| `--nh` | Hydrogen column density (cm⁻²) |
 
 ---
 
@@ -268,7 +268,7 @@ Parameters:
 
 Model:
 
-`F(E) = N E^{-Î}`
+`F(E) = N E^{-Γ}`
 
 Example:
 
@@ -294,7 +294,7 @@ Parameters:
 
 Model:
 
-`F_Î» = Î©â B_Î»(Tâ) + Î©â B_Î»(Tâ)`
+`F_λ = Ω₁ B_λ(T₁) + Ω₂ B_λ(T₂)`
 
 Example:
 
@@ -314,7 +314,7 @@ python3 mdp_redsox.py custom \
 
 Model:
 
-`F(E) = Nâ E^{-Îâ} + Nâ E^{-Îâ}`
+`F(E) = N₁ E^{-Γ₁} + N₂ E^{-Γ₂}`
 
 Example:
 
@@ -334,7 +334,7 @@ python3 mdp_redsox.py custom \
 
 Model:
 
-`F(E) = Î© B(E,T) + N E^{-Î}`
+`F(E) = Ω B(E,T) + N E^{-Γ}`
 
 Example:
 
@@ -389,7 +389,7 @@ python3 mdp_gosox.py custom \
     --target-mdp 0.02
 ```
 
-Here the XSPEC column density is in units of 10Â²Â² cmâ»Â², unlike the analytical `--nh` argument. The model is evaluated as a photon spectrum, not as counts folded through another telescope's response. The same source model is used for the imaging and polarized responses.
+Here the XSPEC column density is in units of 10²² cm⁻², unlike the analytical `--nh` argument. The model is evaluated as a photon spectrum, not as counts folded through another telescope's response. The same source model is used for the imaging and polarized responses.
 
 ### Import an XSPEC Save File
 
@@ -462,19 +462,19 @@ The calculators write response tables in `outputs/` and print sensitivity result
 
 | File | Columns |
 |---|---|
-| `effective_area_mirror.txt` | Wavelength (Ã), energy (keV), mirror area, area after throughput (cmÂ²) |
-| `effective_area_zeroth_order.txt` | Energy (keV), imaging effective area (cmÂ²) |
-| `effective_area_first_order.txt` | Wavelength (Ã), low/high channel and total first-order areas (cmÂ²) |
-| `effective_area_third_order.txt` | Wavelength (Ã), low/high channel and total third-order areas (cmÂ²) |
-| `effective_area_polarized_total.txt` | Wavelength (Ã), low/high channel and total combined areas (cmÂ²) |
-| `effective_area.txt` | Wavelength (Ã), selected-band low/high first-order areas (cmÂ²); legacy format |
-| `modulation_factor.txt` | Wavelength (Ã), low/high channel modulation factors |
+| `effective_area_mirror.txt` | Wavelength (&Aring;), energy (keV), mirror area, area after throughput (cm²) |
+| `effective_area_zeroth_order.txt` | Energy (keV), imaging effective area (cm²) |
+| `effective_area_first_order.txt` | Wavelength (&Aring;), low/high channel and total first-order areas (cm²) |
+| `effective_area_third_order.txt` | Wavelength (&Aring;), low/high channel and total third-order areas (cm²) |
+| `effective_area_polarized_total.txt` | Wavelength (&Aring;), low/high channel and total combined areas (cm²) |
+| `effective_area.txt` | Wavelength (&Aring;), selected-band low/high first-order areas (cm²); legacy format |
+| `modulation_factor.txt` | Wavelength (&Aring;), low/high channel modulation factors |
 
-The order-specific and combined tables contain the full configured response before user-defined wavelength selection. Internally the polarized areas include the wavelength-bin width for count-rate summation; saved areas are in cmÂ². REDSoX retains its existing `effective_area.txt` and `modulation_factor.txt` formats with two polarized-beam columns.
+The order-specific and combined tables contain the full configured response before user-defined wavelength selection. Internally the polarized areas include the wavelength-bin width for count-rate summation; saved areas are in cm². REDSoX retains its existing `effective_area.txt` and `modulation_factor.txt` formats with two polarized-beam columns.
 
 ### Console Output
 
-GOSoX reports the instrument configuration, mirror model, background, wavelength bounds and integrated effective areas (cmÂ² Ã for polarization and cmÂ² keV for imaging). The sample table reports zeroth-order and polarized rates, expected polarized source counts, selected-band MDP and recovered exposure. Custom calculations additionally report first- and third-order rates and both full-band and selected-band MDPs. The observing plan is printed to the terminal.
+GOSoX reports the instrument configuration, mirror model, background, wavelength bounds and integrated effective areas (cm² &Aring; for polarization and cm² keV for imaging). The sample table reports zeroth-order and polarized rates, expected polarized source counts, selected-band MDP and recovered exposure. Custom calculations additionally report first- and third-order rates and both full-band and selected-band MDPs. The observing plan is printed to the terminal.
 
 For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology is retained; `R1` refers to first-order counts per second in the selected band.
 
@@ -491,7 +491,7 @@ For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology i
 | `aluminum_transmission.txt` | Aluminum optical blocking filter transmission |
 | `polyimide_transmission.txt` | Polyimide optical blocking filter transmission |
 | `Si_4um_deep_for_MDP.tsv` | Legacy CAT-grating diffraction efficiencies |
-| `Si_4_v2.tsv` | Updated GOSoX grating efficiencies, orders 0â4 |
+| `Si_4_v2.tsv` | Updated GOSoX grating efficiencies, orders 0–4 |
 | `redsoxAreaInf.txt` | Tabulated mirror effective area |
 | `grating_efficiency_extended.txt` | Broadband grating efficiencies; zeroth order used for imaging |
 | `test_diskbb.xcm` | Model-only absorbed disk benchmark |
@@ -499,16 +499,16 @@ For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology i
 
 ### GOSoX Instrument Response Assumptions
 
-* The detailed polarimetric mirror uses the tabulated mirror area. The IDL-reference option uses 183.8 cmÂ² below 0.852 keV and zero above the cutoff. Both apply throughput factors of 0.78 Ã 0.81 Ã 0.83 Ã 0.918.
+* The detailed polarimetric mirror uses the tabulated mirror area. The IDL-reference option uses 183.8 cm² below 0.852 keV and zero above the cutoff. Both apply throughput factors of 0.78 × 0.81 × 0.83 × 0.918.
 * The polarimetric response uses GSENSE QE without optical blocking filter transmission, following the active IDL area calculation.
-* First-order response is restricted to 31â62 Ã in both nominal channels and 31â64 / 31â55 Ã in the updated low/high channels, with detector gaps at 55.2â57.5 and 46.6â48.6 Ã respectively.
-* Updated third-order reflectivities are linearly interpolated over 21.2â27 Ã (low) and 17.9â22.8 Ã (high). The modulation factors are 0.95 and 0.92 for the low and high channels, respectively, for both orders.
+* First-order response is restricted to 31–62 &Aring; in both nominal channels and 31–64 / 31–55 &Aring; in the updated low/high channels, with detector gaps at 55.2–57.5 and 46.6–48.6 &Aring; respectively.
+* Updated third-order reflectivities are linearly interpolated over 21.2–27 &Aring; (low) and 17.9–22.8 &Aring; (high). The modulation factors are 0.95 and 0.92 for the low and high channels, respectively, for both orders.
 * Broadband imaging retains the legacy mirror and grating tables, CCD097 QE, and filter transmission (25 nm aluminum, 45 nm polyimide, factor 0.82). Mirror area is held constant below the tabulated lower energy bound. Additional throughput is optional via `--zero-obscuration`.
 * Background is estimated from the IDL particle and sky prescriptions using the nominal response, unless overridden by `--bg`.
 
 ### Development Status and Outstanding Calibration Questions
 
-Forward/inverse sensitivity, analytical and PyXspec spectra, model-only XCM import, and observing-plan calculations have been tested. Standalone XSPEC disk photon fluxes agree with the Python evaluation within 0.1%. 
+Forward/inverse sensitivity, analytical and PyXspec spectra, model-only XCM import, and observing-plan calculations have been tested. Standalone XSPEC disk photon fluxes agree with the Python evaluation within 0.1%. Absolute instrument calibration and exact IDL numerical equivalence remain unvalidated.
 
 Confirm the mirror table and throughput normalization, mirror extrapolation, broadband grating configuration, first-order cutoff, third-order reflectivity and modulation, detector QE and filter assumptions before using these predictions for final mission planning. The catalog retains the original IDL absorption behavior for QQ Vul, EX Hya and 1H 0419 pending confirmation. Multiple-data-group XCM validation is deferred.
 
@@ -541,4 +541,3 @@ For questions, please contact
 If you use the REDSoX/GOSoX MDP Calculator in your research or publications, please cite the software using its Zenodo DOI:
 
 **Ravi, S., Kopparapu, N., & Marshall, H. (2026).** *REDSoX/GOSoX MDP Calculator*. Zenodo. https://doi.org/10.5281/zenodo.22972157
-s
