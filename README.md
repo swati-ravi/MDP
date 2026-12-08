@@ -2,7 +2,7 @@
 
 **REDSoX/GOSoX Effective Area and Minimum Detectable Polarization Calculators**
 
-Version: `4.0-dev`  
+Version: `4.0`  
 
 Authors: Swati Ravi, Niko Kopparapu, and Herman Marshall
 
@@ -32,7 +32,7 @@ The instrument response is constructed from:
 
 The resulting response is folded through a source spectrum to estimate count rates and polarization sensitivity.
 
-The GOSoX development version includes first- and third-order spectropolarimetric responses, a separate energy-dependent zeroth-order imaging response over 0.2–4.0 keV, and an observing-plan calculator. The REDSoX implementation is unchanged.
+The GOSoX version 4.0 includes first- and third-order spectropolarimetric responses, a separate energy-dependent zeroth-order imaging response over 0.2–4.0 keV, and an observing-plan calculator. The REDSoX implementation is unchanged.
 
 This software is intended for scientific and educational use and comes with ABSOLUTELY NO WARRANTY.
 
@@ -51,6 +51,7 @@ This software is intended for scientific and educational use and comes with ABSO
 * Separate zeroth-order imaging and dispersed responses
 * GOSoX nominal and updated grating configurations, with third-order sensitivity in the updated configuration
 * GOSoX detailed and IDL-reference polarimetric mirror models
+* Selectable GOSoX polarimetric detector QE proxies and optional optical blocking filter
 * GOSoX 20-source observing plan with configurable observing efficiency and mission duration
 * Energy-dependent mirror effective area and zeroth-order grating efficiency
 * Zeroth-order count-rate calculations for absorbed source spectra
@@ -158,14 +159,16 @@ Both commands evaluate the built-in benchmark sources using the corresponding in
 | `--lam1` | Configuration dependent | Lower wavelength bound(s), &Aring; |
 | `--lam2` | Configuration dependent | Upper wavelength bound(s), &Aring; |
 | `--bg` | Calculated | Total polarimetric background rate, counts/s |
-| `--zero-obscuration` | Off | Apply additional throughput factors to the broadband zeroth-order response |
+| `--detector` | `ccd097` | Conservative OTS CIS120 QE proxy or `gsense` for an optimistic delta-doped CIS120 proxy |
+| `--polarimetric-filter` | Off | Apply the optical blocking filter to the polarimetric response |
+| `--zero-obscuration` | Off | Retained for compatibility; grating obscuration is always applied to zeroth order |
 
-| Configuration | Low-energy channel (&Aring;) | High-energy channel (&Aring;) | Polarized orders |
+| Configuration | Lower-grating spectrum (&Aring;) | Higher-grating spectrum (&Aring;) | Polarized orders |
 |---|---|---|---|
 | Nominal | 31–62 | 31–62 | First |
-| Updated | 21–64 | 17.9–55 | First + third |
+| Updated | 21–64 | 17.9–54.7 | First + third |
 
-Wavelength bounds are lower-inclusive and upper-exclusive. Supply one value for both channels or two values in low-energy, high-energy order. These selection bands do not imply nonzero effective area at every wavelength.
+Wavelength bounds are lower-inclusive and upper-exclusive. Supply one value for both spectra or two values in lower-grating, higher-grating order. These selection bands do not imply nonzero effective area at every wavelength.
 
 ```bash
 python3 mdp_gosox.py samples --config nominal --mirror-model idl
@@ -178,19 +181,19 @@ The zeroth-order response remains independent of the polarimetric configuration 
 
 ### GOSoX Benchmark Results
 
-The following results were obtained with PyXspec, the updated configuration, detailed mirror, 300 s exposure, default wavelength bounds, and calculated background of approximately 0.00086434821 counts/s. The zeroth-order energy range is 0.2–4.0 keV.
+The following results were obtained with PyXspec, the updated configuration, detailed mirror, CCD097 QE, no polarimetric filter, 300 s exposure, default wavelength bounds, and calculated background of approximately 0.00086433649 counts/s. The zeroth-order energy range is 0.2–4.0 keV.
 
 | Source | Zero (cts/s) | Pol. (cts/s) | Pol. counts | MDP99 (%) |
 |---|---:|---:|---:|---:|
-| RX J1856 | 0.616707 | 0.0235844 | 7.08 | 175.63 |
-| RX J0720 | 0.703804 | 0.0166397 | 4.99 | 210.79 |
-| PSR B0656 | 0.883485 | 0.0322275 | 9.67 | 149.47 |
-| Her X-1 | 26.3618 | 0.451531 | 135.46 | 39.51 |
-| Mk 421 | 52.4122 | 1.18518 | 355.55 | 24.35 |
-| PKS 2155 | 9.23974 | 0.222702 | 66.81 | 56.25 |
-| 3C 273 | 0.616164 | 0.00882242 | 2.65 | 295.71 |
-| Ark 564 | 1.86468 | 0.0230007 | 6.90 | 178.26 |
-| Mk 478 | 1.03024 | 0.0290029 | 8.70 | 157.79 |
+| RX J1856 | 0.0780858 | 0.00976487 | 2.93 | 279.75 |
+| RX J0720 | 0.118114 | 0.007227 | 2.17 | 330.00 |
+| PSR B0656 | 0.117297 | 0.0133022 | 3.99 | 236.99 |
+| Her X-1 | 4.9685 | 0.203491 | 61.05 | 58.92 |
+| Mk 421 | 9.38575 | 0.505543 | 151.66 | 37.31 |
+| PKS 2155 | 1.60939 | 0.0944301 | 28.33 | 86.63 |
+| 3C 273 | 0.129682 | 0.00388387 | 1.17 | 470.36 |
+| Ark 564 | 0.390902 | 0.010679 | 3.20 | 266.99 |
+| Mk 478 | 0.166794 | 0.0120899 | 3.63 | 249.35 |
 
 All nine recovered exposures are 0.3000 ks. Polarized rates and counts include the enabled diffraction orders within the selected bands. MDP values above 100% indicate insufficient sensitivity at the specified exposure; the usual MDP expression is an asymptotic sensitivity estimate, especially at very low counts.
 
@@ -419,10 +422,10 @@ python3 mdp_gosox.py custom \
 
 | Benchmark | Zero (cts/s) | First (cts/s) | Third (cts/s) | Exposure (ks) |
 |---|---:|---:|---:|---:|
-| `test_diskbb.xcm` | 28.532275 | 0.000249254 | 0.00599194 | 9675.244 |
-| `test_composite.xcm` | 30.995314 | 0.000266391 | 0.00641298 | 8968.508 |
+| `test_diskbb.xcm` | 8.142351 | 0.000121264 | 0.00413183 | 15008.499 |
+| `test_composite.xcm` | 8.847805 | 0.000129601 | 0.00442201 | 13869.005 |
 
-Both XCM benchmarks reproduce their manually specified equivalents to the displayed precision, using the default instrument configuration and a 2% target MDP. These are illustrative spectra, not measured source fits.
+The diskbb XCM benchmark reproduces its manually specified equivalent to the displayed precision, using the default instrument configuration and a 2% target MDP. The composite XCM result is updated; its manual equivalent has not yet been rerun for version 4.0. These are illustrative spectra, not measured source fits.
 
 Use `--xcm-group 2` to select the second data group of a saved fit (default: 1). The importer restores the saved model and parameter values, then reconstructs a photon model without refitting or using the original instrument response. Relative paths are resolved from the XCM file's directory. Full-session saves may require the original spectra and response files. The current importer supports one unnamed source model; multiple-data-group and linked-parameter fits have not yet been validated. Only restore trusted XCM files, which can contain executable XSPEC commands.
 
@@ -434,6 +437,7 @@ The `obsplan` mode evaluates the 20-source IDL catalog, comprising 28 visits, wi
 
 ```bash
 python3 mdp_gosox.py obsplan
+python3 mdp_gosox.py obsplan --detector gsense
 python3 mdp_gosox.py obsplan --config updated --mirror-model idl
 python3 mdp_gosox.py obsplan --config nominal --mirror-model idl
 python3 mdp_gosox.py obsplan --obs-efficiency 0.40 --mission-years 1.0
@@ -445,11 +449,11 @@ The default observing efficiency is 0.35 and allocated mission duration is 0.5 y
 
 | Python configuration | Science exposure (ks) | Required duration (yr) | Mission margin (%) |
 |---|---:|---:|---:|
-| Nominal, IDL mirror | 19947.776 | 1.807257 | -261.45 |
-| Updated, IDL mirror | 3988.098 | 0.361319 | 27.74 |
-| Updated, detailed mirror | 2505.194 | 0.226969 | 54.61 |
+| Nominal, IDL mirror | Pending | Pending | Pending |
+| Updated, IDL mirror | Pending | Pending | Pending |
+| Updated, detailed mirror | 6490.357 | 0.588022 | -17.60 |
 
-These use PyXspec absorption and default mission assumptions. The original IDL durations are 4.160019 and 0.428014 years for nominal and updated configurations, respectively. With the IDL mirror, 16 of 20 source exposures agree within 6% in both configurations. Larger discrepancies for heavily absorbed sources remain unresolved; absorption differences are a leading hypothesis, not a confirmed explanation. These are development benchmarks, not final mission forecasts.
+The updated detailed-mirror result uses PyXspec absorption, default CCD097 QE and default mission assumptions. IDL-mirror benchmarks are pending for version 4.0. The original IDL durations are 4.160019 and 0.428014 years for nominal and updated configurations, respectively. In pre-4.0 development tests with the IDL mirror, 16 of 20 source exposures agreed within 6% in both configurations. Larger discrepancies for heavily absorbed sources remain unresolved; absorption differences are a leading hypothesis, not a confirmed explanation. These are development benchmarks, not final mission forecasts.
 
 ---
 
@@ -463,17 +467,17 @@ The calculators write response tables in `outputs/` and print sensitivity result
 |---|---|
 | `effective_area_mirror.txt` | Wavelength (&Aring;), energy (keV), mirror area, area after throughput (cm²) |
 | `effective_area_zeroth_order.txt` | Energy (keV), imaging effective area (cm²) |
-| `effective_area_first_order.txt` | Wavelength (&Aring;), low/high channel and total first-order areas (cm²) |
-| `effective_area_third_order.txt` | Wavelength (&Aring;), low/high channel and total third-order areas (cm²) |
-| `effective_area_polarized_total.txt` | Wavelength (&Aring;), low/high channel and total combined areas (cm²) |
+| `effective_area_first_order.txt` | Wavelength (&Aring;), lower/higher grating spectrum and total first-order areas (cm²) |
+| `effective_area_third_order.txt` | Wavelength (&Aring;), lower/higher grating spectrum and total third-order areas (cm²) |
+| `effective_area_polarized_total.txt` | Wavelength (&Aring;), lower/higher grating spectrum and total combined areas (cm²) |
 | `effective_area.txt` | Wavelength (&Aring;), selected-band low/high first-order areas (cm²); legacy format |
-| `modulation_factor.txt` | Wavelength (&Aring;), low/high channel modulation factors |
+| `modulation_factor.txt` | Wavelength (&Aring;), lower/higher grating spectrum modulation factors |
 
 The order-specific and combined tables contain the full configured response before user-defined wavelength selection. Internally the polarized areas include the wavelength-bin width for count-rate summation; saved areas are in cm². REDSoX retains its existing `effective_area.txt` and `modulation_factor.txt` formats with two polarized-beam columns.
 
 ### Console Output
 
-GOSoX reports the instrument configuration, mirror model, background, wavelength bounds and integrated effective areas (cm² &Aring; for polarization and cm² keV for imaging). The sample table reports zeroth-order and polarized rates, expected polarized source counts, selected-band MDP and recovered exposure. Custom calculations additionally report first- and third-order rates and both full-band and selected-band MDPs. The observing plan is printed to the terminal.
+GOSoX reports the instrument configuration, mirror model, detector QE proxies, polarimetric filter status, background, wavelength bounds and integrated effective areas (cm² &Aring; for polarization and cm² keV for imaging). The sample table reports zeroth-order and polarized rates, expected polarized source counts, selected-band MDP and recovered exposure. Custom calculations additionally report first- and third-order rates and both full-band and selected-band MDPs. The observing plan is printed to the terminal.
 
 For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology is retained; `R1` refers to first-order counts per second in the selected band.
 
@@ -483,10 +487,10 @@ For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology i
 
 | File | Purpose |
 |---|---|
-| `ml_redsox_40.txt` | High-energy channel multilayer reflectivity |
-| `ml_redsox_50.txt` | Low-energy channel multilayer reflectivity |
-| `ccd097.txt` | Legacy detector QE, retained for GOSoX broadband imaging |
-| `gsense400sqbsi.txt` | Updated GOSoX polarimetric detector QE |
+| `ml_redsox_40.txt` | Higher-grating spectrum multilayer reflectivity |
+| `ml_redsox_50.txt` | Lower-grating spectrum multilayer reflectivity |
+| `ccd097.txt` | Detector QE; default GOSoX imaging and conservative polarimetric proxy |
+| `gsense400sqbsi.txt` | Optional optimistic GOSoX polarimetric detector QE proxy |
 | `aluminum_transmission.txt` | Aluminum optical blocking filter transmission |
 | `polyimide_transmission.txt` | Polyimide optical blocking filter transmission |
 | `Si_4um_deep_for_MDP.tsv` | Legacy CAT-grating diffraction efficiencies |
@@ -498,18 +502,18 @@ For REDSoX, the existing `R0`, `R1`, `Counts`, `MDP99` and `T_inv` terminology i
 
 ### GOSoX Instrument Response Assumptions
 
-* The detailed polarimetric mirror uses the tabulated mirror area. The IDL-reference option uses 183.8 cm² below 0.852 keV and zero above the cutoff. Both apply throughput factors of 0.78 × 0.81 × 0.83 × 0.918.
-* The polarimetric response uses GSENSE QE without optical blocking filter transmission, following the active IDL area calculation.
-* First-order response is restricted to 31–62 &Aring; in both nominal channels and 31–64 / 31–55 &Aring; in the updated low/high channels, with detector gaps at 55.2–57.5 and 46.6–48.6 &Aring; respectively.
-* Updated third-order reflectivities are linearly interpolated over 21.2–27 &Aring; (low) and 17.9–22.8 &Aring; (high). The modulation factors are 0.95 and 0.92 for the low and high channels, respectively, for both orders.
-* Broadband imaging retains the legacy mirror and grating tables, CCD097 QE, and filter transmission (25 nm aluminum, 45 nm polyimide, factor 0.82). Mirror area is held constant below the tabulated lower energy bound. Additional throughput is optional via `--zero-obscuration`.
+* The detailed polarimetric mirror uses the tabulated REDSoX mirror area scaled by 227/409 for the three-shell GOSoX mirror. The table already includes reflectivity, mounting obscuration and contamination losses. The IDL-reference option uses 183.8 cm² below 0.852 keV and zero above the cutoff, with an additional mounting transmission of 0.918. Both apply grating support throughput factors of 0.78 × 0.81 × 0.83.
+* The polarimetric response uses CCD097 QE by default as a conservative proxy for the off-the-shelf CIS120. GSENSE QE is selectable as an optimistic proxy for a delta-doped CIS120, with unity QE assumed above 1 keV. Neither curve is a measured CIS120 calibration. Optical blocking filter transmission is excluded by default and can be enabled with `--polarimetric-filter`.
+* First-order response is restricted to 31–62 &Aring; in both nominal spectra and 31–64 / 31–54.7 &Aring; in the updated lower/higher grating spectra, with detector gaps at 55.2–57.5 and 46.6–48.6 &Aring; respectively.
+* Updated third-order reflectivities increase linearly from 2.25% to 2.8% over 21.2–27 &Aring; (lower gratings) and from 3.1% to 3.9% over 17.9–22.8 &Aring; (higher gratings). The modulation factors are 0.95 and 0.92 for the lower and higher grating spectra, respectively, for both orders.
+* Broadband imaging uses the scaled REDSoX mirror table, broadband grating efficiencies, grating support throughput factors, CCD097 QE, and an optical blocking filter consisting of 200 nm aluminum and an 83% transmissive mesh. Mirror area is held constant below 0.3 keV.
 * Background is estimated from the IDL particle and sky prescriptions using the nominal response, unless overridden by `--bg`.
 
 ### Development Status and Outstanding Calibration Questions
 
 Forward/inverse sensitivity, analytical and PyXspec spectra, model-only XCM import, and observing-plan calculations have been tested. Standalone XSPEC disk photon fluxes agree with the Python evaluation within 0.1%. Absolute instrument calibration and exact IDL numerical equivalence remain unvalidated.
 
-Confirm the mirror table and throughput normalization, mirror extrapolation, broadband grating configuration, first-order cutoff, third-order reflectivity and modulation, detector QE and filter assumptions before using these predictions for final mission planning. The catalog retains the original IDL absorption behavior for QQ Vul, EX Hya and 1H 0419 pending confirmation. Multiple-data-group XCM validation is deferred.
+Version 4.0 incorporates the revised mirror, grating, detector and filter prescriptions. The catalog retains the original IDL absorption behavior for QQ Vul and EX Hya and corrects the omitted absorption for 1H 0419. The remaining discrepancies with the original IDL absorption calculations require further investigation. Multiple-data-group XCM validation is deferred.
 
 ---
 

@@ -33,12 +33,13 @@ HC_KEV_ANG = 12.3984193       # keV * Angstrom
 ZERO_ORDER_EMIN = 0.20
 ZERO_ORDER_EMAX = 4.00
 ZERO_ORDER_DE = 0.005
-MIRROR_AREA_SCALE = 1.0
+MIRROR_AREA_SCALE = 227.0 / 409.0
 CM_PER_PC = 3.0856776e18      # cm
 
-__version__ = "4.0-dev"
+__version__ = "4.0"
 MDP_CONSTANT = 4.292
-THROUGHPUT = 0.78 * 0.81 * 0.83 * 0.918
+THROUGHPUT = 0.78 * 0.81 * 0.83
+IDL_MOUNT_TRANSMISSION = 0.918
 
 WELCOME_BANNER = f"""
 ============================================================
@@ -477,9 +478,9 @@ def mdp_gosox(
     exptime, bg, src_name, verbose=True
 ):
     """
-    Compute GOSoX first-order count rates and minimum detectable polarization.
+    Compute GOSoX polarized count rates and minimum detectable polarization.
 
-    Calculates the first-order count rate, total source counts, and 99%
+    Calculates the polarized count rate, total source counts, and 99%
     confidence minimum detectable polarization (MDP) using the
     wavelength-dependent effective areas and modulation factors for the
     two polarized diffraction beams. MDPs are reported for both the full
@@ -499,7 +500,7 @@ def mdp_gosox(
         Lower and upper wavelength limits for the band-limited MDP.
     area1_lam_lo, area1_lam_hi : array-like
         Wavelength-integrated effective-area arrays for the lower and
-        upper polarized first-order beams, respectively.
+        upper grating spectra, respectively.
     modfactor_lo, modfactor_hi : array-like
         Modulation factors for the lower and upper polarized beams.
     exptime : float
@@ -591,7 +592,25 @@ def mdp_gosox(
 
     return rate1, counts, mdp, mdp_band
 
-def build_effective_areas(data_dir, wave, config="updated", mirror_model="detailed"):
+def detector_qe(data_dir, energy, detector):
+    """CCD097 and GSENSE proxies for OTS and delta-doped CIS120, respectively."""
+    filename = "ccd097.txt" if detector == "ccd097" else "gsense400sqbsi.txt"
+    qe_e, qe = load_two_cols_forgiving(data_dir / filename)
+    values = np.clip(idl_interpol(qe, qe_e, energy), 0, 1)
+    if detector == "gsense":
+        values = np.where(energy > 1.0, 1.0, values)
+    return values
+
+
+def optical_blocking_filter(data_dir, energy):
+    """83% transmissive mesh with 200 nm of aluminum."""
+    al_energy, al_trans = load_two_cols_forgiving(data_dir / "aluminum_transmission.txt")
+    al = np.clip(idl_interpol(al_trans, 0.001 * al_energy, energy), 0, 1)
+    return 0.83 * al**2
+
+
+def build_effective_areas(data_dir, wave, config="updated", mirror_model="detailed",
+                          detector="ccd097", polarimetric_filter=False):
     """Return bin-integrated polarized areas and instrument diagnostics."""
     dlam = wave[1] - wave[0]
     energy = HC_KEV_ANG / wave
@@ -601,8 +620,11 @@ def build_effective_areas(data_dir, wave, config="updated", mirror_model="detail
     else:
         mirror_area = MIRROR_AREA_SCALE * idl_interpol(mirror[:, 1], mirror[:, 0], energy)
     geom_area = mirror_area * THROUGHPUT
-    qe_e, qe = load_two_cols_forgiving(data_dir / "gsense400sqbsi.txt")
-    detqe = np.clip(idl_interpol(qe, qe_e, energy), 0, 1)
+    if mirror_model == "idl":
+        geom_area *= IDL_MOUNT_TRANSMISSION
+    detqe = detector_qe(data_dir, energy, detector)
+    if polarimetric_filter:
+        detqe *= optical_blocking_filter(data_dir, energy)
     gw, theta, e0, e1, e2, e3, e4 = read_eff_tsv(data_dir / "Si_4_v2.tsv")
     mu_lo, mu_hi = np.full_like(wave, .95), np.full_like(wave, .92)
     def reflectivity(filename, mu):
@@ -628,11 +650,11 @@ def build_effective_areas(data_dir, wave, config="updated", mirror_model="detail
     lo, hi = first(angle)
     # Restrict first-order response to the instrument bandpass
     lo[(wave < 31.0) | (wave >= (62.0 if config == "nominal" else 64.0))] = 0.0
-    hi[(wave < 31.0) | (wave >= (62.0 if config == "nominal" else 55.0))] = 0.0
+    hi[(wave < 31.0) | (wave >= (62.0 if config == "nominal" else 54.7))] = 0.0
     def third(a,b,ra,rb):
         return np.where((wave >= a)&(wave <= b), np.interp(wave,[a,b],[ra,rb]),0)
-    o3lo = base*efficiency(e3,angle)*third(21.2,27,.0225,.017)
-    o3hi = base*efficiency(e3,angle)*third(17.9,22.8,.031,.023)
+    o3lo = base*efficiency(e3,angle)*third(21.2,27,.0225,.028)
+    o3hi = base*efficiency(e3,angle)*third(17.9,22.8,.031,.039)
     if config == "nominal":
         o3lo[:] = 0
         o3hi[:] = 0
@@ -1002,8 +1024,8 @@ def run_observing_plan(wave, nrg, lam1, lam2,
         ("PKS 2155", .08, 3, 1.36e20, jac * pl(.04, 2.8)),
         ("TOO blazar", .10, 1, 2e20, jac * harmonic(pl(.02, 2.30), pl(.0110, 1.44))),
         ("Mk 478", .05, 1, 9.8e19, jac * (pl(.0033, 3.03) + pl(.00028, 1.4))),
-        # IDL computes absorption for 1H 0419 but does not apply it.
-        ("1H 0419", .05, 1, 0., jac * (pl(.0035, 1.88) + thermal(3300., .031) + thermal(6., .110) + thermal(.05, .252))),
+        # Apply the intended IDL absorption for 1H 0419.
+        ("1H 0419", .05, 1, 2e20, jac * (pl(.0035, 1.88) + thermal(3300., .031) + thermal(6., .110) + thermal(.05, .252))),
         ("TOO TDE", .10, 1, 1.3e20, jac * harmonic(pl(.01, 2.61), pl(.003, 2.63))),
         # Use the NH actually passed to ism_tb in IDL.
         ("QQ Vul", .08, 1, 6e18, jac * pl(.00144, 5.53)),
@@ -1162,6 +1184,10 @@ def parse_args():
     for command in (samples, custom, obsplan):
         command.add_argument("--config", choices=["nominal", "updated"], default="updated")
         command.add_argument("--mirror-model", choices=["detailed", "idl"], default="detailed")
+        command.add_argument("--detector", choices=["ccd097", "gsense"], default="ccd097",
+                             help="Polarimetric QE proxy: OTS or delta-doped CIS120, respectively.")
+        command.add_argument("--polarimetric-filter", action="store_true",
+                             help="Apply the optical blocking filter to the polarimetric detectors.")
         command.add_argument("--lam1", type=float, nargs="+")
         command.add_argument("--lam2", type=float, nargs="+")
         if command is not obsplan:
@@ -1169,7 +1195,7 @@ def parse_args():
         else:
             command.set_defaults(exptime=300.)
         command.add_argument("--bg", type=float)
-        command.add_argument("--zero-obscuration", action="store_true", help="Apply additional throughput to legacy broadband imaging response")
+        command.add_argument("--zero-obscuration", action="store_true", help="Retained for compatibility; grating obscuration is now always applied to zeroth order")
 
     args = parser.parse_args()
     if args.mode == "custom":
@@ -1427,7 +1453,7 @@ def main():
     nrg = HC_KEV_ANG / wave
 
     # Build EA arrays 
-    a1lo, a1hi, a3lo, a3hi, modfactor_lo, modfactor_hi, geom_area, detqe_filt, mirror_area, default_bg = build_effective_areas(data_dir, wave, args.config, args.mirror_model)
+    a1lo, a1hi, a3lo, a3hi, modfactor_lo, modfactor_hi, geom_area, detqe_filt, mirror_area, default_bg = build_effective_areas(data_dir, wave, args.config, args.mirror_model, args.detector, args.polarimetric_filter)
     area1_lam_lo, area1_lam_hi = a1lo+a3lo, a1hi+a3hi
     # Extended zeroth-order response
     energy0, mirror_area0, grating_eff0 = load_extended_zero_order_response(
@@ -1435,25 +1461,10 @@ def main():
     )
 
     # CCD QE on the extended energy grid
-    qe_energy, qe_values = load_two_cols_forgiving(
-        data_dir / "ccd097.txt"
-    )
-    
-    qe0 = idl_interpol(qe_values, qe_energy, energy0)
+    qe0 = detector_qe(data_dir, energy0, "ccd097")
 
     # Optical blocking filter on the extended energy grid
-    al_energy, al_trans = load_two_cols_forgiving(
-        data_dir / "aluminum_transmission.txt"
-    )
-    poly_energy, poly_trans = load_two_cols_forgiving(
-        data_dir / "polyimide_transmission.txt"
-    )
-
-    al0 = idl_interpol(al_trans, 0.001 * al_energy, energy0)
-    poly0 = idl_interpol(poly_trans, 0.001 * poly_energy, energy0)
-
-    # Match the existing filter thickness and mesh assumptions
-    obf0 = 0.82 * al0**0.25 * poly0**0.45
+    obf0 = optical_blocking_filter(data_dir, energy0)
 
     # Full zeroth-order effective area, cm^2
     area0_energy = (
@@ -1466,10 +1477,9 @@ def main():
     area0_energy = np.maximum(area0_energy, 0.0)
 
 
-    if args.zero_obscuration:
-        area0_energy *= THROUGHPUT
+    area0_energy *= THROUGHPUT
     lam1 = args.lam1 or ([31.,31.] if args.config == "nominal" else [21.,17.9])
-    lam2 = args.lam2 or ([62.,62.] if args.config == "nominal" else [64.,55.])
+    lam2 = args.lam2 or ([62.,62.] if args.config == "nominal" else [64.,54.7])
     lo_mask, hi_mask = band_masks(wave, lam1, lam2)
     bg = default_bg if args.bg is None else args.bg
     exptime = args.exptime
@@ -1479,12 +1489,15 @@ def main():
     print("=" * 64)
     print(f"  {'Grating configuration':<42} {args.config.capitalize()}")
     print(f"  {'Polarimetric mirror model':<42} {args.mirror_model}")
+    print(f"  {'Polarimetric detector QE proxy':<42} {args.detector}")
+    print(f"  {'Zeroth-order detector QE proxy':<42} ccd097")
+    print(f"  {'Polarimetric optical blocking filter':<42} {'On' if args.polarimetric_filter else 'Off'}")
     print(f"  {'Mirror area after throughput factors':<42} {geom_area.min():.6f} - {geom_area.max():.6f} cm^2")
     print(f"  {'Background count rate':<42} {bg:.8g} cts/s")
     print(f"  {'Zeroth-order integrated effective area':<42} {np.trapz(area0_energy, energy0):.6f} cm^2 keV")
     print(f"  {'Polarized integrated effective area':<42} {np.sum(area1_lam_lo[lo_mask])+np.sum(area1_lam_hi[hi_mask]):.6f} cm^2 A")
-    print(f"  {'Low-energy channel wavelength band':<42} {np.broadcast_to(lam1, (2,))[0]:g} - {np.broadcast_to(lam2, (2,))[0]:g} A")
-    print(f"  {'High-energy channel wavelength band':<42} {np.broadcast_to(lam1, (2,))[1]:g} - {np.broadcast_to(lam2, (2,))[1]:g} A")
+    print(f"  {'Lower-grating wavelength selection':<42} {np.broadcast_to(lam1, (2,))[0]:g} - {np.broadcast_to(lam2, (2,))[0]:g} A")
+    print(f"  {'Higher-grating wavelength selection':<42} {np.broadcast_to(lam1, (2,))[1]:g} - {np.broadcast_to(lam2, (2,))[1]:g} A")
     print(f"  {'Zeroth-order energy band':<42} {ZERO_ORDER_EMIN:.2f} - {ZERO_ORDER_EMAX:.2f} keV")
     def save(name, columns, header):
         np.savetxt(output_dir / name, np.column_stack(columns), header=header, comments="")
