@@ -1551,27 +1551,4 @@ def main():
         print("=" * 64)
         if args.xcm is not None:
             print(f"  {'XSPEC save file':<42} {args.xcm}")
-            print(f"  {'XSPEC data group':<42} {args.xcm_group or 1}")
-        if args.target_mdp is not None:
-            print(f"  {'Target MDP (99% confidence)':<42} {args.target_mdp:.4%}")
-            print(f"  {'Required exposure':<42} {exptime:,.3f} s ({exptime / 1000:,.3f} ks)")
-        else:
-            print(f"  {'Exposure':<42} {exptime:,.3f} s ({exptime / 1000:,.3f} ks)")
-
-        print(
-            f"  {'Zeroth-order count rate (0.20-4.00 keV)':<42} "
-            f"{rate0_extended:.6f} cts/s"
-        )
-
-        print(f"  {'First-order count rate (selected band)':<42} {np.sum(nlam[lo_mask]*a1lo[lo_mask])+np.sum(nlam[hi_mask]*a1hi[hi_mask]):.6g} cts/s")
-        print(f"  {'Third-order count rate (selected band)':<42} {np.sum(nlam[lo_mask]*a3lo[lo_mask])+np.sum(nlam[hi_mask]*a3hi[hi_mask]):.6g} cts/s")
-        _ = mdp_gosox(
-            wave, nlam, lam1, lam2,
-            area1_lam_lo, area1_lam_hi,
-            modfactor_lo, modfactor_hi,
-            exptime, bg, args.name
-        )
-
-
-if __name__ == "__main__":
-    main()
+            print(f"  {
